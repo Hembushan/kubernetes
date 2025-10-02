@@ -90,6 +90,7 @@ func newResourceSliceInformer(client kubernetes.Interface, resyncPeriod time.Dur
 				if err := Convert_v1_ResourceSliceList_To_api_ResourceSliceList(in, &out, nil); err != nil {
 					return nil, err
 				}
+				klog.FromContext(ctx).V(6).Info("Converted ResourceSlice list", "numSlices", len(in.Items))
 				return &out, nil
 			},
 			WatchFuncWithContext: func(ctx context.Context, options metav1.ListOptions) (watch.Interface, error) {
@@ -102,7 +103,7 @@ func newResourceSliceInformer(client kubernetes.Interface, resyncPeriod time.Dur
 					resultChan: make(chan watch.Event),
 					stopChan:   make(chan struct{}),
 				}
-				go out.run() // TODO: ctx
+				go out.run(klog.FromContext(ctx))
 				return out, nil
 			},
 		},
@@ -130,7 +131,7 @@ func (w *watchResourceSlice) ResultChan() <-chan watch.Event {
 	return w.resultChan
 }
 
-func (w *watchResourceSlice) run() {
+func (w *watchResourceSlice) run(logger klog.Logger) {
 	resultChan := w.upstream.ResultChan()
 	for {
 		e, ok := <-resultChan
@@ -142,8 +143,9 @@ func (w *watchResourceSlice) run() {
 		case *resourceapi.ResourceSlice:
 			var out ResourceSlice
 			if err := Convert_v1_ResourceSlice_To_api_ResourceSlice(in, &out, nil); err != nil {
-				//nolint:logcheck // Shouldn't happen.
-				klog.Error(err, "convert ResourceSlice")
+				logger.Error(err, "Converting ResourceSlice in watch event failed")
+			} else {
+				logger.V(6).Info("Converted ResourceSlice in watch event", "slice", klog.KObj(in), "event", e.Type)
 			}
 			e = watch.Event{
 				Type:   e.Type,
@@ -153,8 +155,9 @@ func (w *watchResourceSlice) run() {
 			// Not needed?
 			var out ResourceSliceList
 			if err := Convert_v1_ResourceSliceList_To_api_ResourceSliceList(in, &out, nil); err != nil {
-				//nolint:logcheck // Shouldn't happen.
-				klog.Error(err, "convert ResourceSlice")
+				logger.Error(err, "Converting ResourceSlice list in watch event failed")
+			} else {
+				logger.V(6).Info("Converted ResourceSlice list in watch event", "numSlices", len(in.Items), "event", e.Type)
 			}
 			e = watch.Event{
 				Type:   e.Type,
